@@ -6,37 +6,43 @@ import "DatabaseManager.js" as DB
 
 Page {
     id: newNotePage
-    backgroundColor: "#121218"
+    backgroundColor: newNotePage.noteColor
 
-    property var onNoteSavedOrDeleted: null // Callback to refresh main page
-
-    // These properties will hold the *current* state of the note as the user types
-    property int noteId: -1 // Will be -1 for new notes, or actual ID for editing
-    property string noteTitle: "" // Keep property for data model
+    property var onNoteSavedOrDeleted: null
+    property int noteId: -1
+    property string noteTitle: ""
     property string noteContent: ""
-    property var noteTags: [] // Will be an array of strings (e.g., ["family", "work", "ideas"])
-    property bool noteIsPinned: false // Default to not pinned
-    property date noteCreationDate: new Date() // Placeholder for creation date
-    property date noteEditDate: new Date()     // Placeholder for last edit date
+    property var noteTags: []
+    property bool noteIsPinned: false
+    property date noteCreationDate: new Date()
+    property date noteEditDate: new Date()
+    property string noteColor: "#121218"
+
+    readonly property var colorPalette: [
+        "#121218", // Dark Grey (default)
+        "#1c1d29", // Slightly Lighter Dark Grey
+        "#3a2c2c", // Dark Red
+        "#2c3a2c", // Dark Green
+        "#2c2c3a", // Dark Blue
+        "#3a3a2c", // Dark Yellow
+        "#43484e"  // Border color from NoteCard, nice neutral option
+    ]
 
     Component.onCompleted: {
-        // Automatically focus the content area and open keyboard
         console.log("NewNotePage opened.");
 
-        // Pre-fill fields if editing an existing note
         if (noteId !== -1) {
             noteTitleInput.text = noteTitle;
             noteContentInput.text = noteContent;
-//            pinIconButton.icon.color = noteIsPinned ? Theme.highlightColor : Theme.primaryColor;
             console.log("NewNotePage opened in EDIT mode for ID:", noteId);
+            console.log("Note color on open:", noteColor);
         } else {
             noteContentInput.forceActiveFocus();
-            Qt.inputMethod.show(); // Показываем клавиатуру при первом открытии
-            console.log("NewNotePage opened in CREATE mode.");
+            Qt.inputMethod.show();
+            console.log("NewNotePage opened in CREATE mode. Default color:", noteColor);
         }
     }
 
-    // This is crucial: save/delete on page destruction (pop from stack)
     Component.onDestruction: {
         console.log("NewNotePage being destroyed. Attempting to save/delete note.");
 
@@ -44,176 +50,230 @@ Page {
         var trimmedContent = noteContent.trim();
 
         if (trimmedTitle === "" && trimmedContent === "") {
-            // If both title and content are empty, delete the note if it was ever created
-            if (noteId !== -1) { // This condition would only be true if editing an an existing note
-                DB.deleteNote(noteId); // Sync call
+            if (noteId !== -1) {
+                DB.deleteNote(noteId);
                 console.log("Debug: Empty existing note deleted with ID:", noteId);
             } else {
                 console.log("Debug: New empty note not saved.");
             }
         } else {
-            // If there's content, save or update the note
-            if (noteId === -1) { // This is a brand new note
-                var newId = DB.addNote(noteIsPinned, noteTitle, noteContent, noteTags); // Pass noteTitle
-                console.log("Debug: New note added with ID:", newId);
-            } else { // This is an existing note being updated
-                DB.updateNote(noteId, noteIsPinned, noteTitle, noteContent, noteTags); // Pass noteTitle
-                console.log("Debug: Note updated with ID:", noteId);
+            if (noteId === -1) {
+                var newId = DB.addNote(noteIsPinned, noteTitle, noteContent, noteTags, noteColor);
+                console.log("Debug: New note added with ID:", newId + ", Color: " + noteColor);
+            } else {
+                DB.updateNote(noteId, noteIsPinned, noteTitle, noteContent, noteTags, noteColor);
+                console.log("Debug: Note updated with ID:", noteId + ", Color: " + noteColor);
             }
         }
 
-        // Always refresh main page data after potentially adding/deleting/updating
         if (onNoteSavedOrDeleted) {
             onNoteSavedOrDeleted();
         }
     }
 
     ToastManager {
-        id: toastManager // The ToastManager now lives directly within MainPage
+        id: toastManager
     }
+
+    // UPDATED: Dialog component with corrected properties
+    Dialog {
+        id: colorPickerDialog
+        // Sailfish Silica Dialogs are modal by default when opened
+        // height is determined by content implicit height, or can be set explicitly
+        width: parent.width * 0.8
+        // height: columnContainer.implicitHeight + Theme.paddingMedium * 2 // Calculate height based on content
+
+        background: Rectangle {
+            color: "#1c1d29"
+            radius: Theme.itemSizeSmall / 2
+        }
+
+        // UPDATED: Use an Item to provide padding for the Column
+        Item {
+            id: columnContainer // New item to hold the column and provide padding
+            anchors.fill: parent
+            anchors.margins: Theme.paddingMedium // Apply padding here
+
+            Column {
+                id: column // This column is now inside columnContainer
+                width: parent.width // Make column fill the padded area
+                spacing: Theme.paddingMedium
+                // No horizontalAlignment property for Column. Use anchors for children.
+
+                Label {
+                    text: "Select Note Color"
+                    font.pixelSize: Theme.fontSizeLarge
+                    color: "#e8eaed"
+                    anchors.horizontalCenter: parent.horizontalCenter // Centered
+                }
+
+                Flow {
+                    width: parent.width
+                    spacing: Theme.paddingSmall
+                    // No Layout.preferredHeight for Flow. It manages its own height.
+
+                    Repeater {
+                        model: newNotePage.colorPalette
+                        delegate: Item {
+                            width: Theme.itemSizeMedium * 1.2
+                            height: Theme.itemSizeMedium * 1.2
+
+                            Rectangle {
+                                anchors.fill: parent
+                                color: modelData
+                                radius: Theme.itemSizeSmall / 2
+                                border.color: (newNotePage.noteColor === modelData) ? Theme.highlightColor : "transparent"
+                                border.width: (newNotePage.noteColor === modelData) ? 3 : 0
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    newNotePage.noteColor = modelData;
+                                    toastManager.show("Color changed to: " + modelData);
+                                    colorPickerDialog.close();
+                                    noteContentInput.forceActiveFocus();
+                                    Qt.inputMethod.show();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Button {
+                    text: "Cancel"
+                    anchors.horizontalCenter: parent.horizontalCenter // Centered
+                    onClicked: {
+                        colorPickerDialog.close();
+                        noteContentInput.forceActiveFocus();
+                        Qt.inputMethod.show();
+                    }
+                }
+            }
+        }
+    }
+
     // --- Custom Page Header (UPDATED) ---
-     Rectangle {
-         id: header
-         width: parent.width
-         height: Theme.itemSizeMedium
-         color: "#121218"
-         anchors.top: parent.top
-         z: 2
+    Rectangle {
+        id: header
+        width: parent.width
+        height: Theme.itemSizeMedium
+        color: newNotePage.noteColor // <-- ИЗМЕНЕНО: теперь цвет хедера привязан к noteColor
+        anchors.top: parent.top
+        z: 2
+        Column {
+            anchors.centerIn: parent
+            Label {
+                text: newNotePage.noteId === -1 ? "New Note" : "Edit Note"
+                anchors.horizontalCenter: parent.horizontalCenter
+                font.pixelSize: Theme.fontSizeLarge
+                color: "#e8eaed"
+            }
 
-         Column {
-             anchors.centerIn: parent
-             //spacing: Theme.paddingExtraSmall
+            Column {
+                visible: newNotePage.noteId !== -1
+                anchors.horizontalCenter: parent.horizontalCenter
 
-             Label {
-                 text: newNotePage.noteId === -1 ? "New Note" : "Edit Note"
-                 anchors.horizontalCenter: parent.horizontalCenter
-                 font.pixelSize: Theme.fontSizeLarge
-                 color: "#e8eaed"
-             }
+                Label {
+                    text: "Created: " + Qt.formatDateTime(newNotePage.noteCreationDate, "dd.MM.yyyy - hh:mm")
+                    font.pixelSize: Theme.fontSizeExtraSmall * 0.7
+                    color: Theme.secondaryColor
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+                Label {
+                    text: "Edited: " + Qt.formatDateTime(newNotePage.noteEditDate, "dd.MM.yyyy - hh:mm")
+                    font.pixelSize: Theme.fontSizeExtraSmall * 0.7
+                    color: Theme.secondaryColor
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+            }
+        }
+        Item {
+            width: Theme.fontSizeExtraLarge * 1.1
+            height: Theme.fontSizeExtraLarge * 1.1
+            clip: false
+            anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: Theme.paddingLarge }
+            RippleEffect { id: backRipple }
+            Icon {
+                id: closeButton
+                source: newNotePage.noteId === -1 ?  "../icons/check.svg" :  "../icons/back.svg"
+                anchors.centerIn: parent
+                width: parent.width
+                height: parent.height
+            }
+            MouseArea {
+                anchors.fill: parent
+                onPressed: backRipple.ripple(mouseX, mouseY)
+                onClicked: pageStack.pop()
+            }
+        }
 
-             // Created and Edited Dates - visible only for existing notes
-             Column {
-                 visible: newNotePage.noteId !== -1
-                 anchors.horizontalCenter: parent.horizontalCenter
+        Item {
+            width: Theme.fontSizeExtraLarge * 1.1
+            height: Theme.fontSizeExtraLarge * 1.1
+            clip: false
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: Theme.paddingLarge }
+            RippleEffect { id: pinRipple }
+            Icon {
+                id: pinIconButton
+                source: noteIsPinned ? "../icons/pin-enabled.svg" : "../icons/pin.svg"
+                anchors.centerIn: parent
+                width: parent.width
+                height: parent.height
+            }
 
-                 Label {
-                     text: "Created: " + Qt.formatDateTime(newNotePage.noteCreationDate, "dd.MM.yyyy - hh:mm")
-                     font.pixelSize: Theme.fontSizeExtraSmall * 0.7
-                     color: Theme.secondaryColor
-                     anchors.horizontalCenter: parent.horizontalCenter
-                 }
-                 Label {
-                     text: "Edited: " + Qt.formatDateTime(newNotePage.noteEditDate, "dd.MM.yyyy - hh:mm")
-                     font.pixelSize: Theme.fontSizeExtraSmall * 0.7
-                     color: Theme.secondaryColor
-                     anchors.horizontalCenter: parent.horizontalCenter
-                 }
-             }
-         }
-         Item {
-             width: Theme.fontSizeExtraLarge * 1.1
-             height: Theme.fontSizeExtraLarge * 1.1
-             clip: false  // Important: do not clip!
-             anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: Theme.paddingLarge }
-             RippleEffect {
-                 id: backRipple
-             }
-             Icon {
-                 id: closeButton
-                 source: newNotePage.noteId === -1 ?  "../icons/check.svg" :  "../icons/back.svg"
-                 anchors.centerIn: parent
-                 width: parent.width
-                 height: parent.height
-             }
-             MouseArea {
-                 anchors.fill: parent
-                 onPressed: backRipple.ripple(mouseX, mouseY)
-                 onClicked: pageStack.pop()
-             }
-         }
+            MouseArea {
+                anchors.fill: parent
+                onPressed: pinRipple.ripple(mouseX, mouseY)
+                onClicked: {
+                    noteIsPinned = !noteIsPinned;
+                    var msg = noteIsPinned ? "The note was pinned" : "The note was unpinned"
+                    toastManager.show(msg)
+                    noteContentInput.forceActiveFocus();
+                    Qt.inputMethod.show();
+                }
+            }
+        }
+    }
 
-         Item {
-             width: Theme.fontSizeExtraLarge * 1.1
-             height: Theme.fontSizeExtraLarge * 1.1
-             clip: false  // Important: do not clip!
-             anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: Theme.paddingLarge }
-             RippleEffect {
-                 id: pinRipple
-             }
-             Icon {
-                 id: pinIconButton
-                 source: noteIsPinned ? "../icons/pin-enabled.svg" : "../icons/pin.svg"
-                 anchors.centerIn: parent
-                 width: parent.width
-                 height: parent.height
-             }
-
-             MouseArea {
-                 anchors.fill: parent
-                 onPressed: pinRipple.ripple(mouseX, mouseY)
-                 onClicked: {
-                     // This toggles the pinned status
-                     noteIsPinned = !noteIsPinned;
-                     var msg = noteIsPinned
-                         ? "The note was pinned"
-                         : "The note was unpinned"
-
-                     // show it
-                     toastManager.show(msg)
-                     noteContentInput.forceActiveFocus(); // Return focus to TextArea
-                     Qt.inputMethod.show(); // Убеждаемся, что клавиатура показывается
-                 }
-
-             }
-         }
-     }
-
-    // --- Page Content (Main Scrollable Area) ---
     SilicaFlickable {
-        id: mainContentFlickable // Gave it a clear ID
+        id: mainContentFlickable
         anchors.fill: parent
         anchors.topMargin: header.height
-        anchors.bottomMargin: bottomToolbar.height // Make space for the sticky bottom toolbar
-        contentHeight: contentColumn.implicitHeight // Use implicitHeight for Column content
+        anchors.bottomMargin: bottomToolbar.height
+        contentHeight: contentColumn.implicitHeight
 
         Column {
-            id: contentColumn // Renamed for clarity
-            width: parent.width // This column will span the full width of the flickable
-//            spacing: Theme.paddingExtraSmall
-      //     padding: Theme.paddingLarge // Apply padding to the entire content column
+            id: contentColumn
+            width: parent.width
 
-            // Title Input
             TextField {
                 id: noteTitleInput
-                width: parent.width // Adjusted width for padding
-                anchors.horizontalCenter: parent.horizontalCenter // Center it
+                width: parent.width
+                anchors.horizontalCenter: parent.horizontalCenter
                 placeholderText: "Title"
-                text: newNotePage.noteTitle // Bind to the noteTitle property
+                text: newNotePage.noteTitle
                 onTextChanged: newNotePage.noteTitle = text
-                font.pixelSize: Theme.fontSizeLarge // Title text size set to large
+                font.pixelSize: Theme.fontSizeLarge
                 color: "#e8eaed"
                 font.bold: true
                 wrapMode: Text.Wrap
                 inputMethodHints: Qt.ImhNoAutoUppercase
             }
 
-            // Note Content Input (Body)
             TextArea {
                 id: noteContentInput
-                width: parent.width // Adjusted width for padding
-                anchors.horizontalCenter: parent.horizontalCenter // Center it
-                height: implicitHeight > 0 ? implicitHeight : Theme.itemSizeExtraLarge * 3 // Min height, grows with content
+                width: parent.width
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: implicitHeight > 0 ? implicitHeight : Theme.itemSizeExtraLarge * 3
                 placeholderText: "Note"
-                text: newNotePage.noteContent // Bind to the noteContent property
+                text: newNotePage.noteContent
                 onTextChanged: newNotePage.noteContent = text
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeMedium
                 color: "#e8eaed"
-                verticalAlignment: Text.AlignTop // По умолчанию: Text.AlignLeft
+                verticalAlignment: Text.AlignTop
             }
 
-            // --- Note Tags Section ---
-            // No SectionHeader "Tags" as per your request to match NoteCard style.
             Flow {
                 id: tagsFlow
                 width: parent.width - (Theme.horizontalPageMargin * 2)
@@ -225,7 +285,6 @@ Page {
                     model: newNotePage.noteTags
                     delegate: Rectangle {
                         id: tagRectangle
-                        // define your normal & pressed colors
                         property color normalColor: "#32353a"
                         property color pressedColor: "#50545a"
                         color: normalColor
@@ -233,10 +292,7 @@ Page {
                         height: tagText.implicitHeight + Theme.paddingSmall
                         width: Math.min(tagText.implicitWidth + Theme.paddingMedium, parent.width)
 
-                        // animate any color change
-                        Behavior on color {
-                            ColorAnimation { duration: 150 }
-                        }
+                        Behavior on color { ColorAnimation { duration: 150 } }
 
                         Text {
                             id: tagText
@@ -252,46 +308,38 @@ Page {
 
                         MouseArea {
                             anchors.fill: parent
-                            // when you press, immediately lighten
-                            onPressed: {
-                                tagRectangle.color = tagRectangle.pressedColor
-                            }
-                            // when you release, restore then navigate
+                            onPressed: tagRectangle.color = tagRectangle.pressedColor
                             onReleased: {
                                 tagRectangle.color = tagRectangle.normalColor
                                 console.log("Tag clicked for editing:", modelData)
-                                pageStack.push(Qt.resolvedUrl("TagEditPage.qml"), {
-                                    noteId: newNotePage.noteId,
-                                    editingTag: modelData
-                                })
+                                // pageStack.push(Qt.resolvedUrl("TagEditPage.qml"), {
+                                //     noteId: newNotePage.noteId,
+                                //     editingTag: modelData
+                                // })
                             }
-                            // also guard against cancel (e.g. drag-out)
                             onCanceled: tagRectangle.color = tagRectangle.normalColor
                         }
                     }
                 }
             }
 
-            // Add some padding at the bottom of the column to ensure content is not hidden by toolbar
             Item { width: parent.width; height: Theme.paddingLarge * 2 }
         }
     }
 
-    // --- Bottom Toolbar (Footer) ---
     Rectangle {
         id: bottomToolbar
         width: parent.width
-        height: Theme.itemSizeSmall // Made toolbar thinner
+        height: Theme.itemSizeSmall
         anchors.bottom: parent.bottom
-        color: "#1c261d" // Semi-transparent for overlay effect
-        z: 10 // Ensure it's above the main flickable and other content
+        color: "#1c261d"
+        z: 10
 
-        // Left group: Palette, Text Edit, Alignment, Undo/Redo
         Row {
             id: leftToolbarButtons
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Theme.paddingLarge // Matches your search bar's left padding
+            anchors.leftMargin: Theme.paddingLarge
             spacing: Theme.paddingMedium
 
             // Palette Button
@@ -311,10 +359,8 @@ Page {
                     anchors.fill: parent
                     onPressed: paletteRipple.ripple(mouseX, mouseY)
                     onClicked: {
-                        console.log("Change color/theme");
-                        toastManager.show("Change color/theme clicked!");
-                        noteContentInput.forceActiveFocus(); // Return focus to TextArea
-                        Qt.inputMethod.show(); // Показываем клавиатуру
+                        console.log("Change color/theme - opening dialog");
+                        colorPickerDialog.open();
                     }
                 }
             }
@@ -338,14 +384,12 @@ Page {
                     onClicked: {
                         console.log("Text Edit Options");
                         toastManager.show("Text edit options clicked!");
-                        noteContentInput.forceActiveFocus(); // Return focus to TextArea
-                        Qt.inputMethod.show(); // Показываем клавиатуру
+                        noteContentInput.forceActiveFocus();
+                        Qt.inputMethod.show();
                     }
                 }
             }
 
-            // --- Кнопки выравнивания текста ---
-            // Кнопка для выравнивания по левому краю
             Item {
                 width: Theme.fontSizeExtraLarge * 1.1
                 height: Theme.fontSizeExtraLarge * 1.1
@@ -363,13 +407,12 @@ Page {
                     onClicked: {
                         console.log("Align Left");
                         noteContentInput.horizontalAlignment = Text.AlignLeft;
-                        noteContentInput.forceActiveFocus(); // ВОЗВРАЩАЕМ ФОКУС
-                        Qt.inputMethod.show(); // Показываем клавиатуру
+                        noteContentInput.forceActiveFocus();
+                        Qt.inputMethod.show();
                     }
                 }
             }
 
-            // Кнопка для выравнивания по центру
             Item {
                 width: Theme.fontSizeExtraLarge * 1.1
                 height: Theme.fontSizeExtraLarge * 1.1
@@ -387,13 +430,12 @@ Page {
                     onClicked: {
                         console.log("Align Center");
                         noteContentInput.horizontalAlignment = Text.AlignHCenter;
-                        noteContentInput.forceActiveFocus(); // ВОЗВРАЩАЕМ ФОКУС
-                        Qt.inputMethod.show(); // Показываем клавиатуру
+                        noteContentInput.forceActiveFocus();
+                        Qt.inputMethod.show();
                     }
                 }
             }
 
-            // Кнопка для выравнивания по правому краю
             Item {
                 width: Theme.fontSizeExtraLarge * 1.1
                 height: Theme.fontSizeExtraLarge * 1.1
@@ -411,13 +453,12 @@ Page {
                     onClicked: {
                         console.log("Align Right");
                         noteContentInput.horizontalAlignment = Text.AlignRight;
-                        noteContentInput.forceActiveFocus(); // ВОЗВРАЩАЕМ ФОКУС
-                        Qt.inputMethod.show(); // Показываем клавиатуру
+                        noteContentInput.forceActiveFocus();
+                        Qt.inputMethod.show();
                     }
                 }
             }
 
-            // Кнопка для выравнивания по ширине
             Item {
                 width: Theme.fontSizeExtraLarge * 1.1
                 height: Theme.fontSizeExtraLarge * 1.1
@@ -435,15 +476,12 @@ Page {
                     onClicked: {
                         console.log("Align Justify");
                         noteContentInput.horizontalAlignment = Text.AlignJustify;
-                        noteContentInput.forceActiveFocus(); // ВОЗВРАЩАЕМ ФОКУС
-                        Qt.inputMethod.show(); // Показываем клавиатуру
+                        noteContentInput.forceActiveFocus();
+                        Qt.inputMethod.show();
                     }
                 }
             }
-            // --- КОНЕЦ КНОПОК ВЫРАВНИВАНИЯ ---
 
-            // --- Undo и Redo кнопки ---
-            // Undo Button
             Item {
                 width: Theme.fontSizeExtraLarge * 1.1
                 height: Theme.fontSizeExtraLarge * 1.1
@@ -461,14 +499,13 @@ Page {
                     onPressed: undoRipple.ripple(mouseX, mouseY)
                     onClicked: {
                         console.log("Undo");
-                        toastManager.show("Undo action triggered!"); // Пока оставим уведомление для отмены
-                        noteContentInput.forceActiveFocus(); // Return focus to TextArea
-                        Qt.inputMethod.show(); // Показываем клавиатуру
+                        toastManager.show("Undo action triggered!");
+                        noteContentInput.forceActiveFocus();
+                        Qt.inputMethod.show();
                     }
                 }
             }
 
-            // Redo Button
             Item {
                 width: Theme.fontSizeExtraLarge * 1.1
                 height: Theme.fontSizeExtraLarge * 1.1
@@ -486,24 +523,21 @@ Page {
                     onPressed: redoRipple.ripple(mouseX, mouseY)
                     onClicked: {
                         console.log("Redo");
-                        toastManager.show("Redo action triggered!"); // Пока оставим уведомление для повтора
-                        noteContentInput.forceActiveFocus(); // Return focus to TextArea
-                        Qt.inputMethod.show(); // Показываем клавиатуру
+                        toastManager.show("Redo action triggered!");
+                        noteContentInput.forceActiveFocus();
+                        Qt.inputMethod.show();
                     }
                 }
             }
-            // --- КОНЕЦ Undo и Redo кнопок ---
         }
 
-        // Right group: Archive and Delete
         Row {
             id: rightToolbarButtons
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            anchors.rightMargin: Theme.paddingLarge // Matches your search bar's right padding
+            anchors.rightMargin: Theme.paddingLarge
             spacing: Theme.paddingMedium
 
-            // Archive Button
             Item {
                 width: Theme.fontSizeExtraLarge * 1.1
                 height: Theme.fontSizeExtraLarge * 1.1
@@ -522,13 +556,11 @@ Page {
                     onClicked: {
                         console.log("Archive Note");
                         toastManager.show("Note archived!");
-                        // Implement archive logic here if needed
                         pageStack.pop();
                     }
                 }
             }
 
-            // Delete Button
             Item {
                 width: Theme.fontSizeExtraLarge * 1.1
                 height: Theme.fontSizeExtraLarge * 1.1
@@ -555,14 +587,14 @@ Page {
                                 onNoteSavedOrDeleted();
                             }
                         }
-                        pageStack.pop(); // Pop the page after deletion
+                        pageStack.pop();
                     }
                 }
             }
         }
     }
     ScrollBar {
-        flickableSource: mainContentFlickable // Pass the ID of your SilicaFlickable
-        topAnchorItem: header // Pass the ID of your header/search bar Item
+        flickableSource: mainContentFlickable
+        topAnchorItem: header
     }
 }
