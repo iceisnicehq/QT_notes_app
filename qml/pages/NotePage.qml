@@ -19,6 +19,11 @@ Page {
     property string noteColor: "#121218"
     property bool noteModified: false
 
+    // Properties for read-only mode, passed from calling page
+    property bool isArchived: false // True if note is opened from ArchivePage
+    property bool isDeleted: false  // True if note is opened from TrashPage
+    property bool isReadOnly: isArchived || isDeleted // Derived property for overall read-only state
+
     // Property to track if the note was sent to trash from this page
     property bool sentToTrash: false
     property bool sentToArchive: false // ADDED: Property to track if the note was sent to archive
@@ -33,7 +38,7 @@ Page {
     Timer {
         id: historySaveTimer
         interval: 1000 // Save history every 1 second
-        running: true  // Start running immediately
+        running: !newNotePage.isReadOnly // Only run if not in read-only mode
         repeat: true   // Repeat continuously
         onTriggered: {
             // Only save if not currently undoing/redoing AND content has actually changed from the last saved state
@@ -54,8 +59,8 @@ Page {
 
     // Function to add content and cursor position snapshots to history
     function addToContentHistory(content, cursorPos) {
-        if (newNotePage.isUndoingRedoing) {
-            return; // Do not add to history if we are currently undoing or redoing
+        if (newNotePage.isUndoingRedoing || newNotePage.isReadOnly) {
+            return; // Do not add to history if we are currently undoing/redoing or in read-only mode
         }
 
         // If new changes are made and we are not at the end of history,
@@ -99,9 +104,9 @@ Page {
 
     // Actions on component completion (when page is loaded)
     Component.onCompleted: {
-        console.log(qsTr("NewNotePage opened."));
+        console.log(qsTr("NewNotePage opened. ReadOnly mode: %1").arg(newNotePage.isReadOnly));
         if (noteId !== -1) {
-            // If noteId is set, it's an existing note (EDIT mode)
+            // If noteId is set, it's an existing note (EDIT or VIEW mode)
             noteTitleInput.text = noteTitle;
             noteContentInput.text = noteContent;
             console.log(qsTr("NewNotePage opened in EDIT mode for ID: %1").arg(noteId));
@@ -115,9 +120,11 @@ Page {
             noteModified = true; // New note is inherently modified
         }
         // Initialize history with the current note content and cursor position after all initial setup
-        // The cursor position will be at the end of the text if pre-filled, or 0 for a new empty note.
-        newNotePage.addToContentHistory(noteContentInput.text, noteContentInput.cursorPosition);
-        console.log(qsTr("Initial history state: Index %1, History: %2").arg(newNotePage.historyIndex).arg(JSON.stringify(newNotePage.contentHistory)));
+        // Only if not in read-only mode
+        if (!newNotePage.isReadOnly) {
+            newNotePage.addToContentHistory(noteContentInput.text, noteContentInput.cursorPosition);
+            console.log(qsTr("Initial history state: Index %1, History: %2").arg(newNotePage.historyIndex).arg(JSON.stringify(newNotePage.contentHistory)));
+        }
     }
 
     // Actions on component destruction (when page is closed)
@@ -126,8 +133,10 @@ Page {
         var trimmedTitle = noteTitleInput.text.trim();
         var trimmedContent = noteContentInput.text.trim();
 
-        // MODIFIED: Check both sentToTrash and sentToArchive
-        if (sentToTrash || sentToArchive) {
+        // MODIFIED: Only save if not in read-only mode and not explicitly sent to trash/archive
+        if (newNotePage.isReadOnly) {
+            console.log(qsTr("Debug: In read-only mode. Skipping save/delete on destruction."));
+        } else if (sentToTrash || sentToArchive) {
             // If note was explicitly sent to trash or archive, do nothing on destruction
             console.log(qsTr("Debug: Note already sent to trash/archive. Skipping save/delete on destruction."));
         } else if (trimmedTitle === "" && trimmedContent === "") {
@@ -141,7 +150,7 @@ Page {
                 console.log(qsTr("Debug: New empty note not saved."));
             }
         } else {
-            // If note has content
+            // If note has content and is editable
             if (noteId === -1) {
                 // If it's a new note, add it to DB
                 newNotePage.noteTitle = noteTitleInput.text;
@@ -193,7 +202,7 @@ Page {
             width: parent.width * 0.8 // 80% width of the overlay
             height: deleteDialogColumn.implicitHeight + Theme.paddingLarge * 2 // Height based on content plus padding
             color: newNotePage.darkenColor(newNotePage.noteColor, 0.15)
-            radius: Theme.itemCornerRadius // Rounded corners
+            radius: Theme.itemSizeSmall / 2 // Rounded corners
             anchors.centerIn: parent // Center the dialog within the overlay
 
             // Behavior for smooth appearance/disappearance
@@ -298,7 +307,7 @@ Page {
             width: parent.width * 0.8 // 80% width of the overlay
             height: archiveDialogColumn.implicitHeight + Theme.paddingLarge * 2 // Height based on content plus padding
             color: newNotePage.darkenColor(newNotePage.noteColor, 0.15) // Consistent dark background
-            radius: Theme.itemCornerRadius // Rounded corners
+            radius: Theme.itemSizeSmall / 2 // Rounded corners
             anchors.centerIn: parent // Center the dialog within the overlay
 
             // Behavior for smooth appearance/disappearance
@@ -424,9 +433,11 @@ Page {
             RippleEffect { id: backRipple }
             Icon {
                 id: closeButton
-                // Dynamic source based on note status and content
+                // Dynamic source based on note status and content, and read-only mode
                 source: {
-                    if (newNotePage.noteId === -1) { // If it's a new note
+                    if (newNotePage.isReadOnly) {
+                        return "../icons/back.svg"; // Always back arrow in read-only
+                    } else if (newNotePage.noteId === -1) { // If it's a new note
                         if (noteTitleInput.text.trim() === "" && noteContentInput.text.trim() === "") {
                             return "../icons/close.svg"; // New and empty: show close
                         } else {
@@ -459,15 +470,60 @@ Page {
                 anchors.centerIn: parent
                 width: parent.width
                 height: parent.height
+                // Visually disable pin button in read-only mode
+                opacity: newNotePage.isReadOnly ? 0.5 : 1.0
+                color: newNotePage.isReadOnly ? Theme.secondaryColor : Theme.primaryColor
             }
             MouseArea {
                 anchors.fill: parent
+                enabled: !newNotePage.isReadOnly // Disable interaction in read-only mode
                 onPressed: pinRipple.ripple(mouseX, mouseY)
                 onClicked: {
                     noteIsPinned = !noteIsPinned; // Toggle pin status
                     newNotePage.noteModified = true;
                     var msg = noteIsPinned ? qsTr("The note was pinned") : qsTr("The note was unpinned")
                     toastManager.show(msg)
+                }
+            }
+        }
+        // DUPLICATE Button - Added next to Pin button
+        Item {
+            width: Theme.fontSizeExtraLarge * 1.1
+            height: Theme.fontSizeExtraLarge * 1.1
+            clip: false
+            // Anchor to the left of the pin button, with some margin
+            anchors { right: pinIconButton.parent.left; verticalCenter: parent.verticalCenter; rightMargin: Theme.paddingMedium }
+            RippleEffect { id: duplicateRipple }
+            Icon {
+                id: duplicateIconButton
+                source: "../icons/copy.svg" // Assuming a copy icon exists in your resources
+                anchors.centerIn: parent
+                width: parent.width
+                height: parent.height
+                // Visually disable if new note or in read-only mode
+                opacity: (newNotePage.noteId !== -1 && !newNotePage.isReadOnly) ? 1.0 : 0.5
+                color: (newNotePage.noteId !== -1 && !newNotePage.isReadOnly) ? Theme.primaryColor : Theme.secondaryColor
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: newNotePage.noteId !== -1 && !newNotePage.isReadOnly // Enable only for existing, editable notes
+                onPressed: duplicateRipple.ripple(mouseX, mouseY)
+                onClicked: {
+                    console.log(qsTr("Duplicate button clicked for note ID: %1").arg(newNotePage.noteId));
+                    // Push a new NotePage with the current note's data, but with noteId = -1
+                    pageStack.push(Qt.resolvedUrl("NotePage.qml"), {
+                        onNoteSavedOrDeleted: newNotePage.onNoteSavedOrDeleted, // Use the same refresh callback
+                        noteId: -1, // This makes it a new note
+                        noteTitle: newNotePage.noteTitle + qsTr(" (copy)"), // Append "(copy)" to title
+                        noteContent: newNotePage.noteContent,
+                        noteIsPinned: newNotePage.noteIsPinned, // Duplicated notes are typically not pinned by default
+                        noteTags: newNotePage.noteTags.split(" "), // Copy existing tags
+                        noteColor: newNotePage.noteColor, // Copy current color
+                        noteCreationDate: new Date(), // New creation date
+                        noteEditDate: new Date(), // New edit date
+                        noteModified: true // Mark as modified so it saves automatically
+                    });
+                    toastManager.show(qsTr("Note duplicated!"));
                 }
             }
         }
@@ -507,9 +563,13 @@ Page {
                     anchors.centerIn: parent
                     width: parent.width
                     height: parent.height
+                    // Visually disable in read-only mode
+                    opacity: newNotePage.isReadOnly ? 0.5 : 1.0
+                    color: newNotePage.isReadOnly ? Theme.secondaryColor : Theme.primaryColor
                 }
                 MouseArea {
                     anchors.fill: parent
+                    enabled: !newNotePage.isReadOnly // Disable interaction in read-only mode
                     onPressed: paletteRipple.ripple(mouseX, mouseY)
                     onClicked: {
                         console.log(qsTr("Change color/theme - toggling panel visibility"));
@@ -534,9 +594,13 @@ Page {
                     anchors.centerIn: parent
                     width: parent.width
                     height: parent.height
+                    // Visually disable in read-only mode
+                    opacity: newNotePage.isReadOnly ? 0.5 : 1.0
+                    color: newNotePage.isReadOnly ? Theme.secondaryColor : Theme.primaryColor
                 }
                 MouseArea {
                     anchors.fill: parent
+                    enabled: !newNotePage.isReadOnly // Disable interaction in read-only mode
                     onPressed: addTagRipple.ripple(mouseX, mouseY)
                     onClicked: {
                         console.log(qsTr("Add Tag button clicked. Opening tag selection panel."));
@@ -557,6 +621,7 @@ Page {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.paddingMedium // Spacing between undo and redo
+            visible: !newNotePage.isReadOnly // Only visible in editable mode
 
             // Undo button
             Item {
@@ -576,8 +641,8 @@ Page {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    // Only enable if there are previous states to undo
-                    enabled: newNotePage.historyIndex > 0
+                    // Only enable if there are previous states to undo AND not in read-only mode
+                    enabled: newNotePage.historyIndex > 0 && !newNotePage.isReadOnly
                     onPressed: undoRipple.ripple(mouseX, mouseY)
                     onClicked: {
                         console.log(qsTr("Undo action triggered!"));
@@ -611,8 +676,8 @@ Page {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    // Only enable if there are future states to redo
-                    enabled: newNotePage.historyIndex < newNotePage.contentHistory.length - 1
+                    // Only enable if there are future states to redo AND not in read-only mode
+                    enabled: newNotePage.historyIndex < newNotePage.contentHistory.length - 1 && !newNotePage.isReadOnly
                     onPressed: redoRipple.ripple(mouseX, mouseY)
                     onClicked: {
                         console.log(qsTr("Redo action triggered!"));
@@ -650,14 +715,14 @@ Page {
                     anchors.centerIn: parent
                     width: parent.width
                     height: parent.height
-                    // ADDED: Visually disable if new note
-                    opacity: (newNotePage.noteId !== -1) ? 1.0 : 0.5
-                    color: (newNotePage.noteId !== -1) ? Theme.primaryColor : Theme.secondaryColor
+                    // Visually disable if new note or in read-only mode
+                    opacity: (newNotePage.noteId !== -1 && !newNotePage.isReadOnly) ? 1.0 : 0.5
+                    color: (newNotePage.noteId !== -1 && !newNotePage.isReadOnly) ? Theme.primaryColor : Theme.secondaryColor
                 }
                 MouseArea {
                     anchors.fill: parent
-                    // ADDED: Only enable if not a new note
-                    enabled: newNotePage.noteId !== -1
+                    // Only enable if not a new note and not in read-only mode
+                    enabled: newNotePage.noteId !== -1 && !newNotePage.isReadOnly
                     onPressed: archiveRipple.ripple(mouseX, mouseY)
                     onClicked: {
                         // Show the custom archive confirmation dialog
@@ -678,14 +743,14 @@ Page {
                     anchors.centerIn: parent
                     width: parent.width
                     height: parent.height
-                    // ADDED: Visually disable if new note
-                    opacity: (newNotePage.noteId !== -1) ? 1.0 : 0.5
-                    color: (newNotePage.noteId !== -1) ? Theme.primaryColor : Theme.secondaryColor
+                    // Visually disable if new note or in read-only mode
+                    opacity: (newNotePage.noteId !== -1 && !newNotePage.isReadOnly) ? 1.0 : 0.5
+                    color: (newNotePage.noteId !== -1 && !newNotePage.isReadOnly) ? Theme.primaryColor : Theme.secondaryColor
                 }
                 MouseArea {
                     anchors.fill: parent
-                    // ADDED: Only enable if not a new note
-                    enabled: newNotePage.noteId !== -1
+                    // Only enable if not a new note and not in read-only mode
+                    enabled: newNotePage.noteId !== -1 && !newNotePage.isReadOnly
                     onPressed: deleteRipple.ripple(mouseX, mouseY)
                     onClicked: {
                         // Show the custom confirmation dialog for delete
@@ -720,6 +785,8 @@ Page {
                 width: parent.width
                 placeholderText: qsTr("Title")
                 text: newNotePage.noteTitle
+                // Set read-only based on the new property
+                readOnly: newNotePage.isReadOnly
                 onTextChanged: {
                     newNotePage.noteTitle = text;
                     newNotePage.noteModified = true;
@@ -739,6 +806,8 @@ Page {
                 height: implicitHeight > 0 ? implicitHeight : Theme.itemSizeExtraLarge * 3
                 placeholderText: qsTr("Note")
                 text: newNotePage.noteContent
+                // Set read-only based on the new property
+                readOnly: newNotePage.isReadOnly
                 onTextChanged: {
                     // Update the noteContent property immediately
                     newNotePage.noteContent = text;
@@ -758,9 +827,8 @@ Page {
                 width: parent.width
                 spacing: Theme.paddingMedium
                 visible: newNotePage.noteTags.length > 0 // Only visible if tags exist
-
                 Repeater {
-                    model: newNotePage.noteTags // Model for tags
+                    model: newNotePage.noteTags.split(" ") // Model for tags
                     delegate: Rectangle {
                         id: tagRectangle
                         property color normalColor: "#a032353a"
@@ -786,10 +854,12 @@ Page {
 
                         MouseArea {
                             anchors.fill: parent
+                            enabled: !newNotePage.isReadOnly // Disable interaction in read-only mode
                             onPressed: tagRectangle.color = tagRectangle.pressedColor
                             onReleased: {
                                 tagRectangle.color = tagRectangle.normalColor
                                 console.log(qsTr("Tag clicked for editing: %1").arg(modelData))
+                                console.log()
                                 Qt.inputMethod.hide();
                                 // Open tag selection panel when a tag is clicked
                                 if (tagSelectionPanel.opacity > 0.01) {
@@ -830,7 +900,7 @@ Page {
 
         MouseArea {
             anchors.fill: parent
-            enabled: overlayRect.visible
+            enabled: overlayRect.visible && !newNotePage.isReadOnly // Disable in read-only mode
             onClicked: {
                 if (colorSelectionPanel.opacity > 0.01) {
                     colorSelectionPanel.opacity = 0;
@@ -933,6 +1003,7 @@ Page {
 
                             MouseArea {
                                 anchors.fill: parent
+                                enabled: !newNotePage.isReadOnly // Disable in read-only mode
                                 onClicked: {
                                     newNotePage.noteColor = modelData; // Set new note color
                                     newNotePage.noteModified = true;
@@ -964,7 +1035,7 @@ Page {
         // MouseArea to detect clicks on the overlay
         MouseArea {
             anchors.fill: parent
-            enabled: tagOverlayRect.visible // Only enabled when visible
+            enabled: tagOverlayRect.visible && !newNotePage.isReadOnly // Disable in read-only mode
             onClicked: {
                 // If the tag picker is open, clicking the overlay closes it.
                 if (tagSelectionPanel.opacity > 0.01) {
@@ -1115,6 +1186,7 @@ Page {
                         // MouseArea for handling clicks on each tag item
                         MouseArea {
                             anchors.fill: parent
+                            enabled: !newNotePage.isReadOnly // Disable in read-only mode
                             onPressed: tagPanelDelegateRipple.ripple(mouseX, mouseY) // Trigger ripple on press
                             onClicked: {
                                 var newCheckedState = !model.isChecked; // Toggle checked state
