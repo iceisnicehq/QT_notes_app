@@ -68,9 +68,12 @@ Item {
 
                     //isReadOnly: true,
                     // read only временно или навсегда -- вообще идея другая пока
-                    isFromTrash: true,
+                    //isFromTrash: true,
                     // вообще временные
-                    isDeleted: true
+                    //isDeleted: true,
+
+                    isArchived: pageMode === "archive", // Pass if it's from archive
+                    isDeleted: pageMode === "trash"
                 });
                 console.log("TrashNoteCard: Opening NotePage in view mode (from Trash). ID:", root.noteId);
                 Qt.inputMethod.hide(); // Скрыть клавиатуру
