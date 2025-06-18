@@ -4,8 +4,8 @@
 var notes = [
             {
                 "pinned": true,
-                "title": "Shopping List for the Weekend Trip",
-                "content": "Milk_longvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvaluelongvalue\nEggs\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nButter\nCheeseasd123asd123asd123asd123asd123asd123\nApples\nBananas\nOrange Juice\nChicken\nRice",
+                "title": "Shopping List for the Trip",
+                "content": "Milk\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nBread\nButter\nCheeseasd123asd123asd123asd123asd123asd123\nApples\nBananas\nOrange Juice\nChicken\nRice",
                 "tags": ["Work", "shoppingssssssssssssss1312123123123123213123123213123324234", "shopping2", "home", "home123"],
                 "color": "#3a2c2c" // ADDED: Example color for this note
                      },
