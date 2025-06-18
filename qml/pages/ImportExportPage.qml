@@ -59,8 +59,8 @@ Page {
                     } else {
                         filePathClean = filePathRaw; // If no prefix, use as is
                     }
-                    // Start import with cleaned and guaranteed string path
-                    importFromFile(filePathClean); // Pass the already cleaned string
+                    // Start import with cleaned and guaranteed string path, also pass the new optional tag
+                    importFromFile(filePathClean, newTagForImportField.text.trim());
                 }
             }
         }
@@ -163,8 +163,8 @@ Page {
             TextField {
                 id: newTagField
                 width: parent.width
-                label: qsTr("Exported Notes Will Have This Tag")
-                placeholderText: qsTr("Add Tag to Exported Notes (Optional)")
+                label: qsTr("This Tag Will Be Added To Exported Notes") // This is the label for the field
+                placeholderText: qsTr("Add Tag to Exported Notes (Optional)") // This is the placeholder text inside the field
             }
 
             Label {
@@ -198,9 +198,11 @@ Page {
             }
 
             // --- Spacer before Import Section ---
-            Item {
-                Layout.preferredHeight: Theme.paddingLarge * 2 // Consistent spacing
-                Layout.fillWidth: true
+            Rectangle {
+                anchors.topMargin: 300
+                height: Theme.paddingLarge * 2 // Consistent spacing
+                width: parent.width
+                color: "transparent"
             }
 
             // --- IMPORT SECTION ---
@@ -213,12 +215,21 @@ Page {
                 color: "white" // Changed from Theme.highlightColor to "white"
             }
 
+            // New: Optional Tag Field for Imported Notes
+            TextField {
+                id: newTagForImportField
+                width: parent.width
+                label: qsTr("This Tag Will Get Added To Imported Notes") // Label for the import tag field
+                placeholderText: qsTr("Add Tag to Imported Notes (Optional)") // Placeholder for the import tag field
+            }
+
             Button {
                 text: qsTr("Import from File")
                 anchors.horizontalCenter: parent.horizontalCenter
                 enabled: !processInProgress
                 onClicked: {
                     statusText = "";
+                    // Pushing the file picker, the actual importFromFile call is now in onSelectedContentPropertiesChanged
                     pageStack.push(filePickerComponent);
                 }
             }
@@ -427,13 +438,15 @@ Page {
     }
 
     // --- IMPORT LOGIC ---
-    function importFromFile(filePath) {
+    function importFromFile(filePath, optionalNewTagForImport) { // Added optionalNewTagForImport parameter
         processInProgress = true;
         var absoluteFilePathString = String(filePath); // Keep this line for reliability
 
         statusText = qsTr("Reading file: ") + absoluteFilePathString.split('/').pop();
         console.log(qsTr("APP_DEBUG: importFromFile started for path: ") + absoluteFilePathString);
         console.log(qsTr("APP_DEBUG: Type of absoluteFilePathString: ") + typeof absoluteFilePathString);
+        console.log(qsTr("APP_DEBUG: Optional tag for import: ") + optionalNewTagForImport);
+
 
         if (!DB.db) {
             console.error(qsTr("DB_MGR: Database not initialized for importFromFile."));
@@ -488,8 +501,8 @@ Page {
                             console.log("APP_DEBUG: Inside DB transaction function.");
                             for (var i = 0; i < notes.length; i++) {
                                 try {
-                                    // Make sure DB.addImportedNote is robust and handles its own tx.executeSql errors
-                                    DB.addImportedNote(notes[i], tx);
+                                    // Pass the optionalNewTagForImport to addImportedNote
+                                    DB.addImportedNote(notes[i], tx, optionalNewTagForImport);
                                     importedCount++;
                                     console.log("APP_DEBUG: Added note " + notes[i].id + ", count: " + importedCount);
                                 } catch (noteAddError) {
