@@ -1,4 +1,12 @@
-// /qml/components/NavigationButtonComponent.qml
+/*
+ * /qml/components/NavigationButtonComponent.qml
+ * Этот компонент реализует кнопку для навигационного меню.
+ * Он включает иконку, текстовую метку и опциональный счетчик
+ * (например, для количества заметок). Внешний вид кнопки
+ * (цвет фона и текста) изменяется, когда она выбрана (selected),
+ * используя основной цвет темы, полученный из DatabaseManagerService.
+ */
+
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import QtQuick.LocalStorage 2.0
