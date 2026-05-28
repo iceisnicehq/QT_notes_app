@@ -1,13 +1,3 @@
-/*
- * /qml/components/AdaptiveButtonComponent.qml
- * Этот компонент представляет собой адаптивную кнопку, цвет фона
- * которой динамически изменяется в зависимости от состояний:
- * выделена (highlighted) или нажата (pressed). Компонент
- * использует функцию darkenColor из DatabaseManagerService для
- * затемнения базового цвета, создавая визуальный отклик
- * на действия пользователя.
- */
-
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../services/DatabaseManagerService.js" as DB
