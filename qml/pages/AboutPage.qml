@@ -1,8 +1,3 @@
-/*
- * /qml/pages/AboutPage.qml
- * Эта страница отображает статическую информацию о приложении.
- */
-
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import QtQuick.Layouts 1.1
